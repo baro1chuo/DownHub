@@ -18,17 +18,20 @@ def clean_title(title: str) -> str:
 
 
 def complete_formats(info: dict) -> None:
-    """Điền width, height, vcodec, acodec còn thiếu vào danh sách định dạng."""
-    unknown = [fmt for fmt in info.get("formats", []) if not fmt.get("vcodec") and fmt.get("url")]
+    """Điền độ phân giải, chuẩn nén và dung lượng còn thiếu vào danh sách định dạng."""
+    unknown = [
+        fmt for fmt in info.get("formats", [])
+        if not fmt.get("filesize") and fmt.get("url") and fmt.get("protocol") in ("http", "https")
+    ]
     if unknown:
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(_probe, unknown))
 
 
 def _probe(fmt: dict) -> None:
     command = [
         "ffprobe", "-v", "error",
-        "-show_entries", "stream=codec_type,codec_name,width,height",
+        "-show_entries", "stream=codec_type,codec_name,width,height:format=size",
         "-of", "json", fmt["url"],
     ]
     try:
@@ -36,9 +39,15 @@ def _probe(fmt: dict) -> None:
             command, capture_output=True, stdin=subprocess.DEVNULL, timeout=PROBE_TIMEOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        streams = json.loads(result.stdout).get("streams") or []
+        probed = json.loads(result.stdout)
+        streams = probed.get("streams") or []
+        size = int(probed.get("format", {}).get("size") or 0)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return  # không dò được thì để nguyên, vẫn tải được
+    if size:
+        fmt["filesize"] = size
+    if fmt.get("vcodec"):
+        return  # yt-dlp đã biết các thông số còn lại
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     if not video:
         return

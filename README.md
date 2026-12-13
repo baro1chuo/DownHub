@@ -4,7 +4,7 @@ App Windows tải video và âm thanh từ YouTube, Facebook và TikTok bằng �
 
 ## Tính năng
 
-- Dán link là tự kiểm tra, hiện thumbnail, tiêu đề và thời lượng
+- Dán link là tự kiểm tra, hiện thumbnail, tiêu đề, thời lượng và dung lượng ước tính
 - Tải video (MP4) hoặc âm thanh (MP3)
 - Chọn chất lượng: hiện đúng các mức video đó có; MP3 từ 128 đến 320 kbps
 - TikTok: chỉ lấy bản không có watermark

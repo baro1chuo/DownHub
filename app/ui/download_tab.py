@@ -12,6 +12,7 @@ import customtkinter as ctk
 from app import config
 from app.core.errors import AppError
 from app.core.models import DownloadRequest, ErrorReport, MediaType, Progress, VideoInfo
+from app.core.sizes import estimate_mp3_size, format_size
 from app.core.validators import normalize_url
 from app.core.worker import Worker
 from app.ui import theme
@@ -35,6 +36,7 @@ class DownloadTab(ctk.CTkFrame):
         self._cancelling = False
         self._url_length = 0
         self._auto_check: str | None = None  # lịch tự kiểm tra sau khi dán
+        self._video: VideoInfo | None = None  # video đang hiện trong thẻ thông tin
         self._has_info = False  # danh sách chất lượng đang hiện là của link hiện tại
         self._qualities = {
             MediaType.VIDEO: config.VIDEO_QUALITIES,
@@ -67,7 +69,10 @@ class DownloadTab(ctk.CTkFrame):
         self._thumbnail: ctk.CTkLabel | None = None
         self._info = ctk.CTkLabel(
             self._card, text="", font=theme.BODY, text_color=theme.TEXT, anchor="w", justify="left", wraplength=360)
-        self._info.grid(row=0, column=1, sticky="ew", padx=12, pady=10)
+        self._info.grid(row=0, column=1, sticky="sew", padx=12, pady=(10, 0))
+        self._size = ctk.CTkLabel(
+            self._card, text="", font=theme.BODY, text_color=theme.MUTED, anchor="w", justify="left")
+        self._size.grid(row=1, column=1, sticky="new", padx=12, pady=(0, 10))
 
         self._label("Định dạng và chất lượng", 3)
         row = self._row(4)
@@ -138,15 +143,29 @@ class DownloadTab(ctk.CTkFrame):
         current = next((q for q in options if q <= wanted), options[-1])
         self._quality.configure(values=[f"{q}{unit}" for q in options])
         self._quality.set(f"{current}{unit}")
+        self._show_size()
 
     def _selected_quality(self) -> int:
         return int(self._quality.get().removesuffix(UNITS[self._media]))
 
     def _quality_picked(self, _value: str) -> None:
         self._wanted[self._media] = self._selected_quality()
+        self._show_size()
+
+    def _show_size(self) -> None:
+        """Dung lượng ước tính của định dạng và chất lượng đang chọn."""
+        if not self._video:
+            return
+        quality = self._selected_quality()
+        if self._media is MediaType.VIDEO:
+            size = self._video.video_sizes.get(quality)
+        else:
+            size = estimate_mp3_size(quality, self._video.duration)
+        self._size.configure(text=f"Dung lượng: khoảng {format_size(size)}" if size else "Dung lượng: chưa rõ")
 
     def _show_card(self, info: VideoInfo) -> None:
         self._hide_card()
+        self._video = info
         minutes, seconds = divmod(info.duration, 60)
         title = textwrap.shorten(info.title, 120, placeholder="...")
         self._info.configure(text=f"{title}\n{info.channel}  ·  {minutes}:{seconds:02d}")
@@ -156,10 +175,11 @@ class DownloadTab(ctk.CTkFrame):
             size = (max(1, round(width * scale)), max(1, round(height * scale)))
             image = ctk.CTkImage(info.thumbnail, size=size)
             self._thumbnail = ctk.CTkLabel(self._card, text="", image=image)
-            self._thumbnail.grid(row=0, column=0, padx=(10, 0), pady=10)
+            self._thumbnail.grid(row=0, column=0, rowspan=2, padx=(10, 0), pady=10)
         self._card.grid(row=2, column=0, sticky="ew", padx=8, pady=(10, 0))
 
     def _hide_card(self) -> None:
+        self._video = None
         self._card.grid_forget()
         if self._thumbnail:
             self._thumbnail.destroy()
@@ -269,7 +289,7 @@ class DownloadTab(ctk.CTkFrame):
         self._show_card(info)
         if info.resolutions:
             self._qualities[MediaType.VIDEO] = info.resolutions
-            self._show_qualities()
+        self._show_qualities()
 
     def show_progress(self, progress: Progress) -> None:
         if not self._cancelling:
@@ -278,7 +298,7 @@ class DownloadTab(ctk.CTkFrame):
 
     def show_done(self, path: Path) -> None:
         self._last_file = path
-        self._finish(f"Đã tải xong: {path.name}", theme.SUCCESS, percent=1)
+        self._finish(f"Đã tải xong ({format_size(path.stat().st_size)}): {path.name}", theme.SUCCESS, percent=1)
         self._open_btn.grid(row=10, column=0, sticky="w", padx=8, pady=(10, 0))
 
     def show_cancelled(self) -> None:

@@ -18,6 +18,7 @@ class VideoInfo:
     channel: str
     duration: int
     resolutions: list[int]
+    video_sizes: dict[int, int] = field(default_factory=dict)  # độ phân giải -> số byte ước tính
     thumbnail: Image.Image | None = None
 
 

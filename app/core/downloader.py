@@ -1,14 +1,17 @@
 """Lấy thông tin và tải video YouTube, Facebook, TikTok bằng yt-dlp. Không phụ thuộc giao diện."""
+import copy
 import shutil
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
 from yt_dlp import YoutubeDL
+from yt_dlp.utils import YoutubeDLError
 
 from app.core import facebook, tiktok
 from app.core.errors import AppError, Cancelled
 from app.core.models import DownloadRequest, MediaType, Progress, VideoInfo
+from app.core.sizes import format_size, selected_size
 from app.core.thumbnail import fetch_thumbnail
 from app.core.validators import is_facebook, is_tiktok
 
@@ -83,13 +86,30 @@ def fetch_info(url: str) -> VideoInfo:
         info = _extract(ydl, url)
         thumbnail = fetch_thumbnail(ydl, info)
     resolutions = {_resolution(fmt) for fmt in _video_formats(info.get("formats", []))}
+    duration = int(info.get("duration") or 0)
     return VideoInfo(
         title=info.get("title") or "Không có tiêu đề",
         channel=info.get("uploader") or "",
-        duration=int(info.get("duration") or 0),
+        duration=duration,
         resolutions=sorted(resolutions, reverse=True),
+        video_sizes=_estimate_video_sizes(info, resolutions, duration),
         thumbnail=thumbnail,
     )
+
+
+def _estimate_video_sizes(info: dict, resolutions: set[int], duration: int) -> dict[int, int]:
+    """Chọn thử định dạng y như lúc tải để biết dung lượng từng mức chất lượng."""
+    sizes = {}
+    for resolution in resolutions:
+        options = {**_base_options(), **_video_options(info["formats"], resolution)}
+        try:
+            with YoutubeDL(options) as ydl:
+                selected = ydl.process_ie_result(copy.deepcopy(info), download=False)
+        except YoutubeDLError:
+            continue  # không ước tính được mức này thì thôi, vẫn cho tải
+        if size := selected_size(selected, duration):
+            sizes[resolution] = size
+    return sizes
 
 
 def _video_selector(formats: list[dict], quality: int) -> str:
@@ -119,10 +139,14 @@ def _media_options(request: DownloadRequest, formats: list[dict]) -> dict:
                 {"key": "FFmpegMetadata"},
             ],
         }
+    return _video_options(formats, request.quality)
+
+
+def _video_options(formats: list[dict], quality: int) -> dict:
     return {
-        "format": _video_selector(formats, request.quality),
+        "format": _video_selector(formats, quality),
         # Gần độ phân giải đã chọn nhất, rồi ưu tiên H.264/AAC để máy nào cũng mở được
-        "format_sort": [f"res:{request.quality}", "vcodec:h264", "acodec:aac"],
+        "format_sort": [f"res:{quality}", "vcodec:h264", "acodec:aac"],
         "merge_output_format": "mp4",
         "postprocessors": [{"key": "FFmpegVideoRemuxer", "preferedformat": "mp4"}],
     }
@@ -131,10 +155,9 @@ def _media_options(request: DownloadRequest, formats: list[dict]) -> dict:
 def _format_progress(data: dict, label: str) -> Progress:
     done = data.get("downloaded_bytes") or 0
     total = data.get("total_bytes") or data.get("total_bytes_estimate")
-    size = f"{done / 1048576:.1f}"
-    parts = [label, f"{size} / {total / 1048576:.1f} MB" if total else f"{size} MB"]
+    parts = [label, f"{format_size(done)} / {format_size(total)}" if total else format_size(done)]
     if data.get("speed"):
-        parts.append(f"{data['speed'] / 1048576:.1f} MB/s")
+        parts.append(f"{format_size(data['speed'])}/s")
     if data.get("eta") is not None:
         minutes, seconds = divmod(int(data["eta"]), 60)
         parts.append(f"còn {minutes}:{seconds:02d}")

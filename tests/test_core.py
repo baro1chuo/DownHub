@@ -4,6 +4,7 @@ import unittest
 from app.core.downloader import _resolution, _video_formats, _video_selector
 from app.core.facebook import clean_title
 from app.core.errors import AppError, friendly_message
+from app.core.sizes import estimate_mp3_size, format_size, selected_size
 from app.core.thumbnail import candidate_urls
 from app.core.tiktok import clean_formats
 from app.core.validators import is_facebook, is_tiktok, normalize_url
@@ -74,6 +75,21 @@ class TikTokFormatsTest(unittest.TestCase):
     def test_never_falls_back_to_watermark(self):
         with self.assertRaises(AppError):
             clean_formats([self.MUSIC, self.MARKED])
+
+
+class SizeTest(unittest.TestCase):
+    def test_format(self):
+        self.assertEqual(format_size(1.5 * 1024**2), "1.5 MB")
+        self.assertEqual(format_size(313 * 1024**2), "313 MB")
+        self.assertEqual(format_size(2 * 1024**3), "2.00 GB")
+
+    def test_estimates(self):
+        self.assertEqual(estimate_mp3_size(192, 10), 240_000)
+        self.assertIsNone(estimate_mp3_size(192, 0))
+        parts = {"requested_formats": [{"filesize": 100}, {"filesize_approx": 50}]}
+        self.assertEqual(selected_size(parts, 10), 150)
+        self.assertEqual(selected_size({"tbr": 8}, 10), 10_000)
+        self.assertIsNone(selected_size({"requested_formats": [{"filesize": 100}, {}]}, 10))
 
 
 class ThumbnailTest(unittest.TestCase):
