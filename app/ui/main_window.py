@@ -21,8 +21,8 @@ class MainWindow(ctk.CTk):
         config.add_local_tools_to_path()
         self.title(config.APP_NAME)
         self.iconbitmap(config.ICON_FILE)
-        self.geometry("660x600")
-        self.minsize(620, 580)
+        self.geometry("660x670")
+        self.minsize(620, 650)
 
         self._worker = Worker()
         self._tabs = ctk.CTkTabview(

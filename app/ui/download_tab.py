@@ -18,6 +18,9 @@ from app.ui import theme
 
 VIDEO_LABEL = "Video (MP4)"
 AUDIO_LABEL = "Âm thanh (MP3)"
+THUMBNAIL_BOX = (178, 100)
+PASTE_MIN_CHARS = 8  # link dài thêm từng này ký tự trong một lần nghĩa là dán, không phải gõ
+AUTO_CHECK_MS = 150
 UNITS = {MediaType.VIDEO: "p", MediaType.AUDIO: " kbps"}
 
 
@@ -30,6 +33,8 @@ class DownloadTab(ctk.CTkFrame):
         self._last_file: Path | None = None
         self._busy = False
         self._cancelling = False
+        self._url_length = 0
+        self._auto_check: str | None = None  # lịch tự kiểm tra sau khi dán
         self._has_info = False  # danh sách chất lượng đang hiện là của link hiện tại
         self._qualities = {
             MediaType.VIDEO: config.VIDEO_QUALITIES,
@@ -56,9 +61,13 @@ class DownloadTab(ctk.CTkFrame):
             row, text="Kiểm tra", width=96, height=40, command=self._check, **theme.SECONDARY_BUTTON)
         self._check_btn.grid(row=0, column=2)
 
+        # Thẻ thông tin video, chỉ hiện sau khi kiểm tra link
+        self._card = ctk.CTkFrame(self, fg_color=theme.CARD, corner_radius=6)
+        self._card.grid_columnconfigure(1, weight=1)
+        self._thumbnail: ctk.CTkLabel | None = None
         self._info = ctk.CTkLabel(
-            self, text="", font=theme.SMALL, text_color=theme.MUTED, anchor="w", justify="left", wraplength=580)
-        self._info.grid(row=2, column=0, sticky="ew", padx=8, pady=(6, 0))
+            self._card, text="", font=theme.BODY, text_color=theme.TEXT, anchor="w", justify="left", wraplength=360)
+        self._info.grid(row=0, column=1, sticky="ew", padx=12, pady=10)
 
         self._label("Định dạng và chất lượng", 3)
         row = self._row(4)
@@ -136,16 +145,48 @@ class DownloadTab(ctk.CTkFrame):
     def _quality_picked(self, _value: str) -> None:
         self._wanted[self._media] = self._selected_quality()
 
+    def _show_card(self, info: VideoInfo) -> None:
+        self._hide_card()
+        minutes, seconds = divmod(info.duration, 60)
+        title = textwrap.shorten(info.title, 120, placeholder="...")
+        self._info.configure(text=f"{title}\n{info.channel}  ·  {minutes}:{seconds:02d}")
+        if info.thumbnail:
+            width, height = info.thumbnail.size
+            scale = min(THUMBNAIL_BOX[0] / width, THUMBNAIL_BOX[1] / height)
+            size = (max(1, round(width * scale)), max(1, round(height * scale)))
+            image = ctk.CTkImage(info.thumbnail, size=size)
+            self._thumbnail = ctk.CTkLabel(self._card, text="", image=image)
+            self._thumbnail.grid(row=0, column=0, padx=(10, 0), pady=10)
+        self._card.grid(row=2, column=0, sticky="ew", padx=8, pady=(10, 0))
+
+    def _hide_card(self) -> None:
+        self._card.grid_forget()
+        if self._thumbnail:
+            self._thumbnail.destroy()
+            self._thumbnail = None
+
+    def _cancel_auto_check(self) -> None:
+        if self._auto_check:
+            self.after_cancel(self._auto_check)
+            self._auto_check = None
+
     def _url_changed(self, *_args) -> None:
+        length = len(self._url.get())
+        pasted = length - self._url_length >= PASTE_MIN_CHARS
+        self._url_length = length
+        self._cancel_auto_check()
+        if pasted:
+            self._auto_check = self.after(AUTO_CHECK_MS, self._check)
         if self._has_info:  # link đã đổi: danh sách chất lượng cũ không còn đúng
             self._has_info = False
-            self._info.configure(text="")
+            self._hide_card()
             self._qualities[MediaType.VIDEO] = config.VIDEO_QUALITIES
             self._show_qualities()
 
     def _begin(self, status: str, cancellable: bool) -> None:
         self._busy = True
         self._cancelling = False
+        self._cancel_auto_check()
         self._open_btn.grid_forget()
         for widget in self._inputs:
             widget.configure(state="disabled")
@@ -192,6 +233,7 @@ class DownloadTab(ctk.CTkFrame):
         self._check()
 
     def _check(self) -> None:
+        self._cancel_auto_check()
         if not self._busy and (url := self._valid_url()):
             self._begin("Đang lấy thông tin video...", cancellable=False)
             self._worker.fetch_info(url)
@@ -224,9 +266,7 @@ class DownloadTab(ctk.CTkFrame):
     def show_info(self, info: VideoInfo) -> None:
         self._finish("Đã lấy thông tin. Chọn chất lượng rồi bấm Tải xuống.")
         self._has_info = True
-        minutes, seconds = divmod(info.duration, 60)
-        title = textwrap.shorten(info.title, 120, placeholder="...")
-        self._info.configure(text=f"{title}\n{info.channel}  ·  {minutes}:{seconds:02d}")
+        self._show_card(info)
         if info.resolutions:
             self._qualities[MediaType.VIDEO] = info.resolutions
             self._show_qualities()

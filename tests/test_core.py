@@ -4,6 +4,7 @@ import unittest
 from app.core.downloader import _resolution, _video_formats, _video_selector
 from app.core.facebook import clean_title
 from app.core.errors import AppError, friendly_message
+from app.core.thumbnail import candidate_urls
 from app.core.tiktok import clean_formats
 from app.core.validators import is_facebook, is_tiktok, normalize_url
 
@@ -73,6 +74,13 @@ class TikTokFormatsTest(unittest.TestCase):
     def test_never_falls_back_to_watermark(self):
         with self.assertRaises(AppError):
             clean_formats([self.MUSIC, self.MARKED])
+
+
+class ThumbnailTest(unittest.TestCase):
+    def test_best_first_without_duplicates(self):
+        info = {"thumbnail": "b", "thumbnails": [{"url": "a"}, {"url": "b"}, {"id": "0"}]}
+        self.assertEqual(candidate_urls(info), ["b", "a"])
+        self.assertEqual(candidate_urls({}), [])
 
 
 class FacebookTitleTest(unittest.TestCase):

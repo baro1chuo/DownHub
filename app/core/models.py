@@ -4,6 +4,8 @@ from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
+from PIL import Image
+
 
 class MediaType(Enum):
     VIDEO = "mp4"
@@ -16,6 +18,7 @@ class VideoInfo:
     channel: str
     duration: int
     resolutions: list[int]
+    thumbnail: Image.Image | None = None
 
 
 @dataclass(frozen=True)

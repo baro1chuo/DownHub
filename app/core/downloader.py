@@ -9,6 +9,7 @@ from yt_dlp import YoutubeDL
 from app.core import facebook, tiktok
 from app.core.errors import AppError, Cancelled
 from app.core.models import DownloadRequest, MediaType, Progress, VideoInfo
+from app.core.thumbnail import fetch_thumbnail
 from app.core.validators import is_facebook, is_tiktok
 
 ProgressCallback = Callable[[Progress], None]
@@ -80,12 +81,14 @@ def _video_formats(formats: list[dict]) -> list[dict]:
 def fetch_info(url: str) -> VideoInfo:
     with YoutubeDL(_base_options()) as ydl:
         info = _extract(ydl, url)
+        thumbnail = fetch_thumbnail(ydl, info)
     resolutions = {_resolution(fmt) for fmt in _video_formats(info.get("formats", []))}
     return VideoInfo(
         title=info.get("title") or "Không có tiêu đề",
         channel=info.get("uploader") or "",
         duration=int(info.get("duration") or 0),
         resolutions=sorted(resolutions, reverse=True),
+        thumbnail=thumbnail,
     )
 
 
