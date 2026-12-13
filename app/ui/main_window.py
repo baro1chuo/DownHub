@@ -13,6 +13,8 @@ from app.ui.error_tab import ErrorTab
 TAB_DOWNLOAD = "Tải xuống"
 TAB_ERROR = "Báo lỗi"
 POLL_MS = 100
+WIDTH, HEIGHT = 660, 670
+TITLE_BAR = 32
 
 
 class MainWindow(ctk.CTk):
@@ -21,7 +23,7 @@ class MainWindow(ctk.CTk):
         config.add_local_tools_to_path()
         self.title(config.APP_NAME)
         self.iconbitmap(config.ICON_FILE)
-        self.geometry("660x670")
+        self._center()
         self.minsize(620, 650)
 
         self._worker = Worker()
@@ -39,6 +41,14 @@ class MainWindow(ctk.CTk):
         self._error_tab.pack(fill="both", expand=True)
 
         self.after(POLL_MS, self._poll)
+
+    def _center(self) -> None:
+        """Mở cửa sổ ở giữa màn hình chính."""
+        # CustomTkinter tự nhân tỉ lệ màn hình cho kích thước nhưng không nhân cho toạ độ
+        scale = ctk.ScalingTracker.get_window_scaling(self)
+        x = (self.winfo_screenwidth() - WIDTH * scale) / 2
+        y = (self.winfo_screenheight() - (HEIGHT + TITLE_BAR) * scale) / 2
+        self.geometry(f"{WIDTH}x{HEIGHT}+{max(0, round(x))}+{max(0, round(y))}")
 
     def _report_error(self, report: ErrorReport) -> None:
         self._download_tab.show_failed()
